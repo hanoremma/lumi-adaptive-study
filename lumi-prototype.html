@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LUMI Prototype</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<!-- Loading the worker on the page lets pdf.js run without a separate worker thread,
+     which browsers block when this file is opened directly from disk. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{
+  --bg:#f6f7fb;--card:#ffffff;--text:#1d2433;--muted:#5f6b7d;--line:#e2e6ee;
+  --brand:#3b5bdb;--brand-weak:#e7ecff;--ok:#2b8a3e;--ok-weak:#e6f4ea;--warn:#b26a00;--warn-weak:#fff4e0;
+  --bad:#c92a2a;--bad-weak:#fdecec;--class:#e9ecf3;--org:#f1e8ff;--study:#e3f2ff;--final:#fff0d6;--exam:#ffe3e3;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11141b;--card:#1a1f2a;--text:#e6e9f0;--muted:#9aa4b5;--line:#2b3242;
+    --brand:#7c9cff;--brand-weak:#24305a;--ok:#69db7c;--ok-weak:#1f3326;--warn:#ffc078;--warn-weak:#3a2c14;
+    --bad:#ff8787;--bad-weak:#3b1f22;--class:#262d3b;--org:#2f2640;--study:#1d3147;--final:#3d3018;--exam:#43232a;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+.top{display:flex;align-items:center;gap:12px;padding:12px 0;flex-wrap:wrap}
+.logo{font-weight:800;font-size:20px;color:var(--brand);letter-spacing:.5px}
+.tag{font-size:12px;color:var(--muted)}
+.spacer{flex:1}
+nav{display:flex;gap:4px;overflow-x:auto;padding-bottom:8px}
+nav button{white-space:nowrap}
+main{padding:20px 0 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+h2{font-size:18px;margin:0 0 4px}
+h3{font-size:15px;margin:16px 0 8px}
+p.sub{color:var(--muted);margin:0 0 12px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--text);padding:7px 12px;border-radius:8px;cursor:pointer}
+button:hover{border-color:var(--brand)}
+button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+button.tab.active{background:var(--brand-weak);border-color:var(--brand);color:var(--brand);font-weight:600}
+button:disabled{opacity:.5;cursor:not-allowed}
+input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);max-width:100%}
+label{font-size:13px;color:var(--muted);display:block;margin-bottom:3px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.row > div{min-width:120px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.weak{background:var(--bad-weak);color:var(--bad)}
+.medium{background:var(--warn-weak);color:var(--warn)}
+.strong{background:var(--ok-weak);color:var(--ok)}
+.notice{padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px}
+.notice.info{background:var(--brand-weak)}
+.notice.warn{background:var(--warn-weak);color:var(--warn)}
+.notice.ok{background:var(--ok-weak);color:var(--ok)}
+.notice.bad{background:var(--bad-weak);color:var(--bad)}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+@media (max-width:760px){.week{grid-template-columns:1fr}}
+.day{border:1px solid var(--line);border-radius:10px;padding:6px;min-height:120px}
+.day.today{border-color:var(--brand)}
+.dayhead{font-size:12px;font-weight:700;margin-bottom:6px;color:var(--muted)}
+.blk{font-size:12px;border-radius:6px;padding:4px 6px;margin-bottom:4px;line-height:1.3;word-break:break-word}
+.blk.class{background:var(--class)}.blk.org{background:var(--org)}.blk.other{background:var(--class)}
+.blk.study{background:var(--study);cursor:pointer}.blk.study.done{opacity:.6;text-decoration:line-through}
+.blk.final{background:var(--final);font-weight:600}.blk.exam{background:var(--exam);font-weight:700}
+.q{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.q .opt{display:flex;gap:8px;align-items:flex-start;padding:5px 6px;border-radius:6px;cursor:pointer}
+.q .opt:hover{background:var(--brand-weak)}
+.q .opt.correct{background:var(--ok-weak)}
+.q .opt.wrong{background:var(--bad-weak)}
+.q .meta{font-size:12px;color:var(--muted);margin-bottom:6px}
+.fb{font-size:13px;margin-top:6px}
+.source{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:260px;overflow:auto}
+.step{border-left:3px solid var(--brand);padding:4px 0 4px 10px;margin:8px 0}
+.list-sessions .sess{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0;flex-wrap:wrap}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;min-width:80px}
+.bar > i{display:block;height:100%;background:var(--brand)}
+.demo-flag{font-size:12px;background:var(--warn-weak);color:var(--warn);padding:2px 8px;border-radius:999px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <span class="logo">LUMI</span>
+      <span class="tag">Adaptive Study Planner &amp; Tutor · prototype</span>
+      <span class="spacer"></span>
+      <span id="demoFlag"></span>
+      <button onclick="toggleSettings()">Settings</button>
+    </div>
+    <nav id="tabs"></nav>
+  </div>
+</header>
+<main class="wrap">
+  <div id="settings" class="card" hidden></div>
+  <div id="view"></div>
+</main>
+
+<script>
+/* =========================================================
+   LUMI prototype — single file, no build step.
+   AI: Gemini API (optional). Scheduling and scoring: deterministic rules.
+   Note: calling Gemini from the browser exposes the API key to the user's
+   own browser only. A real deployment must call Gemini from a server.
+   ========================================================= */
+
+// ---------- Demo content (synthetic, written for this prototype) ----------
+const DEMO_MATERIAL = {
+  name: 'Demo: Database Systems notes (synthetic)',
+  pages: [
+    {n:1,label:'Page 1',text:'SQL SELECT and FROM. A SELECT statement retrieves data from a table. SELECT lists the columns to return and FROM names the table to read from. Example: SELECT name, gpa FROM students; returns the name and gpa columns of every row. SELECT * returns all columns of the table.'},
+    {n:2,label:'Page 2',text:'Filtering with WHERE. The WHERE clause keeps only the rows that satisfy a condition. Example: SELECT * FROM students WHERE gpa > 3.5; returns students whose gpa is greater than 3.5. Conditions can be combined: AND requires both conditions to be true, OR requires at least one to be true, and NOT negates a condition.'},
+    {n:3,label:'Page 3',text:'Sorting with ORDER BY. ORDER BY sorts the result rows. The default order is ascending (ASC); use DESC for descending order. Example: SELECT name FROM students ORDER BY name DESC; lists names from Z to A. Clause order in a query is SELECT, FROM, WHERE, then ORDER BY.'},
+    {n:4,label:'Page 4',text:'INNER JOIN. A join combines rows from two tables. INNER JOIN returns only the rows that have a matching value in both tables. Example: SELECT s.name, g.grade FROM students s INNER JOIN grades g ON s.id = g.student_id; The ON clause defines how rows are matched. A student with no row in grades does not appear in the result of an INNER JOIN.'},
+    {n:5,label:'Page 5',text:'LEFT and RIGHT JOIN. LEFT JOIN returns all rows from the left table and the matching rows from the right table. When there is no match, the right-table columns are filled with NULL. RIGHT JOIN is the mirror image: it keeps all rows from the right table. students RIGHT JOIN grades gives the same rows as grades LEFT JOIN students.'},
+    {n:6,label:'Page 6',text:'Joining multiple tables. Joins can be chained. To combine students, enrollments, and courses you need two join conditions: students.id = enrollments.student_id and enrollments.course_id = courses.id. To find students who have no enrollment, use a LEFT JOIN from students to enrollments and keep rows WHERE enrollments.student_id IS NULL.'},
+    {n:7,label:'Page 7',text:'First Normal Form (1NF). Normalization organizes tables to reduce redundancy. A table is in 1NF when every column holds atomic (single) values and there are no repeating groups. A phones column that stores "0812, 0813" in one cell violates 1NF; each phone number should be stored in its own row.'},
+    {n:8,label:'Page 8',text:'Second Normal Form (2NF). A table is in 2NF when it is in 1NF and every non-key column depends on the whole primary key, not just part of it. 2NF removes partial dependency on part of a composite key. In a table (student_id, course_id, student_name, grade) with key (student_id, course_id), student_name depends only on student_id, so it violates 2NF and should move to a students table.'},
+    {n:9,label:'Page 9',text:'Third Normal Form (3NF). A table is in 3NF when it is in 2NF and no non-key column depends on another non-key column. 3NF removes transitive dependency. In (student_id, department_id, department_name), department_name depends on department_id, which depends on student_id. The fix is to move department_name into a departments table keyed by department_id.'}
+  ]
+};
+const DEMO_TOPICS = [
+  {id:'t1',name:'SQL SELECT',pages:[1,3],subtopics:[{name:'SELECT and FROM',pages:[1,1]},{name:'Filtering with WHERE',pages:[2,2]},{name:'Sorting with ORDER BY',pages:[3,3]}]},
+  {id:'t2',name:'SQL JOIN',pages:[4,6],subtopics:[{name:'INNER JOIN',pages:[4,4]},{name:'LEFT and RIGHT JOIN',pages:[5,5]},{name:'Joining multiple tables',pages:[6,6]}]},
+  {id:'t3',name:'Normalization',pages:[7,9],subtopics:[{name:'First Normal Form (1NF)',pages:[7,7]},{name:'Second Normal Form (2NF)',pages:[8,8]},{name:'Third Normal Form (3NF)',pages:[9,9]}]}
+];
+const DQ = (topicId, subtopic, q, options, answer, explanation, page) => ({topicId, subtopic, q, options, answer, explanation, page});
+const DEMO_QUESTIONS = [
+  DQ('t1','SELECT and FROM','Which clause names the table to read from?',['SELECT','FROM','WHERE','ORDER BY'],1,'FROM names the table; SELECT lists the columns.',1),
+  DQ('t1','SELECT and FROM','What does SELECT * return?',['All columns of the table','Only the first column','Only the primary key','The number of rows'],0,'The asterisk means all columns.',1),
+  DQ('t1','Filtering with WHERE','Which clause keeps only rows that satisfy a condition?',['ORDER BY','GROUP BY','WHERE','FROM'],2,'WHERE filters rows by a condition.',2),
+  DQ('t1','Filtering with WHERE','Which query returns students with a gpa above 3.5?',['SELECT * FROM students WHERE gpa > 3.5','SELECT * FROM students ORDER BY gpa > 3.5','SELECT gpa > 3.5 FROM students','SELECT * WHERE gpa > 3.5'],0,'The condition belongs in WHERE, after FROM.',2),
+  DQ('t1','Filtering with WHERE','Which operator requires both conditions to be true?',['OR','AND','NOT','LIKE'],1,'AND requires both conditions; OR requires at least one.',2),
+  DQ('t1','Sorting with ORDER BY','What is the default order of ORDER BY?',['Descending','Ascending','Random','Insertion order'],1,'The default is ascending (ASC).',3),
+  DQ('t1','Sorting with ORDER BY','How do you list names from Z to A?',['ORDER BY name ASC','ORDER BY name DESC','SORT name DESC','ORDER name DOWN'],1,'DESC sorts in descending order.',3),
+  DQ('t1','Sorting with ORDER BY','Which clause order is correct?',['SELECT, WHERE, FROM, ORDER BY','SELECT, FROM, WHERE, ORDER BY','FROM, SELECT, ORDER BY, WHERE','SELECT, ORDER BY, FROM, WHERE'],1,'The order is SELECT, FROM, WHERE, then ORDER BY.',3),
+  DQ('t2','INNER JOIN','What does INNER JOIN return?',['Only rows with a match in both tables','All rows from the left table','All rows from both tables','Only rows without a match'],0,'INNER JOIN keeps only matching rows.',4),
+  DQ('t2','INNER JOIN','In "students INNER JOIN grades ON students.id = grades.student_id", what does ON do?',['Sorts the result','Defines how rows are matched','Chooses the columns to show','Creates a new table'],1,'ON defines the matching condition.',4),
+  DQ('t2','INNER JOIN','A student has no row in grades. After students INNER JOIN grades, the student...',['Appears with a NULL grade','Does not appear','Appears twice','Causes an error'],1,'Without a match, INNER JOIN drops the row.',4),
+  DQ('t2','LEFT and RIGHT JOIN','What does LEFT JOIN return?',['Only matching rows','All left-table rows plus matching right-table rows','Only right-table rows','Only non-matching rows'],1,'LEFT JOIN keeps every row of the left table.',5),
+  DQ('t2','LEFT and RIGHT JOIN','In a LEFT JOIN, right-table columns for a left row with no match are...',['0','An empty string','NULL','Copied from the previous row'],2,'Missing matches are filled with NULL.',5),
+  DQ('t2','LEFT and RIGHT JOIN','"students RIGHT JOIN grades" gives the same rows as...',['grades LEFT JOIN students','students LEFT JOIN grades','students INNER JOIN grades','grades INNER JOIN students'],0,'RIGHT JOIN is the mirror of LEFT JOIN.',5),
+  DQ('t2','Joining multiple tables','To join students, enrollments, and courses you need at least...',['One join condition','Two join conditions','Three join conditions','No conditions'],1,'Three tables need two join conditions.',6),
+  DQ('t2','Joining multiple tables','Which pattern finds students with no enrollment?',['LEFT JOIN enrollments ... WHERE enrollments.student_id IS NULL','INNER JOIN enrollments ... WHERE enrollments.student_id IS NULL','RIGHT JOIN enrollments ... WHERE students.id IS NOT NULL','INNER JOIN enrollments ... WHERE enrollments.student_id IS NOT NULL'],0,'LEFT JOIN keeps students without enrollments, whose enrollment columns are NULL.',6),
+  DQ('t3','First Normal Form (1NF)','What does 1NF require?',['Every column holds atomic values','No partial dependency','No transitive dependency','Every table has two keys'],0,'1NF requires atomic values and no repeating groups.',7),
+  DQ('t3','First Normal Form (1NF)','A phones column storing "0812, 0813" in one cell violates...',['1NF','2NF','3NF','No rule'],0,'Multiple values in one cell are not atomic.',7),
+  DQ('t3','Second Normal Form (2NF)','What does 2NF remove?',['Repeating groups','Partial dependency on part of a composite key','Transitive dependency','All foreign keys'],1,'2NF removes partial dependency.',8),
+  DQ('t3','Second Normal Form (2NF)','In (student_id, course_id, student_name, grade) with key (student_id, course_id), why does student_name violate 2NF?',['It depends only on student_id','It is atomic','It depends on grade','It is a foreign key'],0,'It depends on only part of the composite key.',8),
+  DQ('t3','Second Normal Form (2NF)','A table can be in 2NF only if it is also in...',['3NF','1NF','BCNF','No other form'],1,'2NF builds on 1NF.',8),
+  DQ('t3','Third Normal Form (3NF)','What does 3NF remove?',['Partial dependency','Transitive dependency between non-key columns','Atomic values','Primary keys'],1,'3NF removes transitive dependency.',9),
+  DQ('t3','Third Normal Form (3NF)','department_name depends on department_id, which depends on student_id. This is a...',['Partial dependency','Transitive dependency','Multivalued attribute','No dependency'],1,'A non-key column depending on another non-key column is transitive.',9),
+  DQ('t3','Third Normal Form (3NF)','How do you fix that transitive dependency?',['Move department_name into a departments table keyed by department_id','Delete department_id','Add more columns','Merge all tables into one'],0,'Split the dependent column into its own table.',9)
+];
+const DEMO_EXPLANATIONS = {
+  'SELECT and FROM':{steps:[{title:'What a query does',text:'A SELECT statement asks the database for data. It does not change the table.'},{title:'Choose the columns',text:'Write the columns you want after SELECT, separated by commas, or * for all columns.'},{title:'Choose the table',text:'Write the table name after FROM.'}],example:'SELECT name, gpa FROM students;',summary:'SELECT = which columns, FROM = which table.'},
+  'Filtering with WHERE':{steps:[{title:'Why filter',text:'Usually you only need some rows, not the whole table.'},{title:'Write a condition',text:'Put the condition after WHERE, for example gpa > 3.5.'},{title:'Combine conditions',text:'AND needs both conditions true, OR needs at least one, NOT reverses a condition.'}],example:'SELECT * FROM students WHERE gpa > 3.5 AND semester = 3;',summary:'WHERE keeps only rows that pass the condition.'},
+  'Sorting with ORDER BY':{steps:[{title:'Sorting results',text:'ORDER BY decides the order of the rows you get back.'},{title:'Direction',text:'ASC (the default) sorts small to large or A to Z; DESC reverses it.'},{title:'Clause order',text:'Write SELECT, FROM, WHERE, then ORDER BY at the end.'}],example:'SELECT name FROM students ORDER BY name DESC;',summary:'ORDER BY sorts; add DESC for reverse order.'},
+  'INNER JOIN':{steps:[{title:'Why join',text:'Related data often lives in different tables, such as students and grades.'},{title:'Match rows with ON',text:'ON says which columns must be equal, for example students.id = grades.student_id.'},{title:'Only matches stay',text:'INNER JOIN keeps a row only when both tables have a match.'}],example:'SELECT s.name, g.grade FROM students s INNER JOIN grades g ON s.id = g.student_id;',summary:'INNER JOIN = rows that match in both tables.'},
+  'LEFT and RIGHT JOIN':{steps:[{title:'Keep every left row',text:'LEFT JOIN keeps all rows from the table written first.'},{title:'Missing matches become NULL',text:'If the right table has no match, its columns show NULL.'},{title:'RIGHT JOIN is the mirror',text:'A RIGHT JOIN B gives the same rows as B LEFT JOIN A.'}],example:'SELECT s.name, g.grade FROM students s LEFT JOIN grades g ON s.id = g.student_id;',summary:'LEFT JOIN keeps all left rows; unmatched values are NULL.'},
+  'Joining multiple tables':{steps:[{title:'Chain the joins',text:'Join the first two tables, then join the result to the third.'},{title:'One condition per join',text:'Three tables need two join conditions.'},{title:'Finding missing links',text:'LEFT JOIN plus WHERE ... IS NULL finds rows that have no match.'}],example:'SELECT s.name FROM students s LEFT JOIN enrollments e ON s.id = e.student_id WHERE e.student_id IS NULL;',summary:'Chain joins with one condition each; use LEFT JOIN + IS NULL for missing matches.'},
+  'First Normal Form (1NF)':{steps:[{title:'Goal of normalization',text:'Organize tables so the same fact is not stored many times.'},{title:'Atomic values',text:'Each cell should hold one value, not a list.'},{title:'Fix',text:'Put each value of a list in its own row.'}],example:'Instead of phones = "0812, 0813", store two rows: (student 1, 0812) and (student 1, 0813).',summary:'1NF = one value per cell, no repeating groups.'},
+  'Second Normal Form (2NF)':{steps:[{title:'Start from 1NF',text:'2NF only applies to tables already in 1NF.'},{title:'Whole key',text:'With a composite key, every non-key column must depend on the whole key.'},{title:'Fix partial dependency',text:'Move columns that depend on part of the key into their own table.'}],example:'student_name depends only on student_id, so move it to a students table.',summary:'2NF removes partial dependency on part of a composite key.'},
+  'Third Normal Form (3NF)':{steps:[{title:'Start from 2NF',text:'3NF builds on 2NF.'},{title:'Spot the chain',text:'If a non-key column depends on another non-key column, that is a transitive dependency.'},{title:'Fix',text:'Move the dependent column into a table keyed by the column it depends on.'}],example:'Move department_name into a departments table keyed by department_id.',summary:'3NF removes transitive dependency.'}
+};
+
+// ---------- State ----------
+const STORE_KEY = 'lumi-prototype-v1';
+const DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DAY_ORDER = [1,2,3,4,5,6,0];
+const TARGET = {weak:{count:3,min:45,label:'Not mastered'},medium:{count:2,min:30,label:'Needs practice'},strong:{count:1,min:15,label:'Mastered'}};
+const FINAL_MIN = 40;
+
+function freshState(){
+  const exam = addDays(today(), 14);
+  return {
+    tab:'schedule', weekOffset:0,
+    events:[], exam:{course:'', date:ymd(exam), time:'08:00'},
+    prefs:{days:[1,3,6], start:'19:00', end:'21:00', maxMin:120},
+    material:null, topics:[], questions:[], usingDemo:false,
+    selfAssess:{}, diagDone:false, attempts:[], sessions:[], finalSlot:null, warnings:[],
+    expCache:{}, quiz:null, activeSession:null, sessionStep:'learn', finalResult:null,
+    model:'gemini-2.5-flash', notice:null
+  };
+}
+let state = load() || freshState();
+let apiKey = '';
+try { apiKey = sessionStorage.getItem('lumi-key') || ''; } catch(e) {}
+
+function save(){
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch(e) {}
+}
+function load(){
+  try { const s = localStorage.getItem(STORE_KEY); return s ? Object.assign(freshState(), JSON.parse(s)) : null; } catch(e) { return null; }
+}
+
+// ---------- Helpers ----------
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function today(){ const d = new Date(); d.setHours(0,0,0,0); return d; }
+function addDays(d,n){ const x = new Date(d); x.setDate(x.getDate()+n); return x; }
+function ymd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function parseYmd(s){ const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
+function toMin(t){ const [h,m] = t.split(':').map(Number); return h*60+m; }
+function fmt(m){ return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); }
+function niceDate(s){ const d = parseYmd(s); return DAY_NAMES[d.getDay()]+' '+d.getDate()+' '+d.toLocaleString('en',{month:'short'}); }
+function pct(x){ return x == null ? '–' : Math.round(x*100)+'%'; }
+function topicById(id){ return state.topics.find(t => t.id === id); }
+function pageLabel(n){ const p = state.material?.pages.find(p => p.n === n); return p ? p.label : 'Page '+n; }
+function shuffle(a){ const b = a.slice(); for (let i=b.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [b[i],b[j]] = [b[j],b[i]]; } return b; }
+function setNotice(type, text){ state.notice = {type, text}; }
+
+// ---------- Mastery ----------
+function attemptsFor(topicId, phases){ return state.attempts.filter(a => a.topicId === topicId && phases.includes(a.phase)); }
+function mastery(topicId){
+  const at = attemptsFor(topicId, ['diag','check']).slice(-4); // latest evidence counts most
+  if (at.length) return at.filter(a => a.correct).length / at.length;
+  if (state.selfAssess[topicId] != null) return state.selfAssess[topicId];
+  return null;
+}
+function statusOf(m){ return m == null ? 'weak' : m < 0.5 ? 'weak' : m < 0.8 ? 'medium' : 'strong'; }
+function usedIds(){ return new Set(state.attempts.map(a => a.qid)); }
+function wrongIds(){ const last = {}; state.attempts.forEach(a => last[a.qid] = a.correct); return new Set(Object.keys(last).filter(k => !last[k])); }
+
+// ---------- Scheduling (deterministic rules, no AI) ----------
+function findSlot(date, len, sessions, finalSlot){
+  const d = parseYmd(date), wd = d.getDay();
+  const ws = toMin(state.prefs.start), we = toMin(state.prefs.end);
+  let t = ws;
+  if (date === ymd(today())) { const now = new Date(); t = Math.max(ws, Math.ceil((now.getHours()*60+now.getMinutes()+15)/5)*5); }
+  const busy = [];
+  state.events.filter(e => e.day === wd).forEach(e => busy.push([toMin(e.start)-10, toMin(e.end)+15]));
+  sessions.filter(s => s.date === date).forEach(s => busy.push([s.start-10, s.end+10]));
+  if (finalSlot && finalSlot.date === date) busy.push([finalSlot.start-10, finalSlot.end+10]);
+  busy.sort((a,b) => a[0]-b[0]);
+  for (const [a,b] of busy) {
+    if (b <= t) continue;
+    if (a >= t+len) break;
+    t = Math.ceil(b/5)*5;
+  }
+  return t+len <= we ? t : null;
+}
+function minutesOn(date, sessions, finalSlot){
+  return sessions.filter(s => s.date === date).reduce((n,s) => n+s.minutes, 0) + (finalSlot && finalSlot.date === date ? FINAL_MIN : 0);
+}
+function focusFor(t, i, T){
+  const subs = t.subtopics.length ? t.subtopics : [{name:t.name, pages:t.pages}];
+  const all = subs.map(s => s.name);
+  if (T === 1) return {focus:'Quick review: '+all.join(', '), subs:all, kind:'review'};
+  const core = T >= 3 ? T-1 : T;             // with 3+ sessions, the last one is for application
+  if (i >= core) return {focus:'Application & mixed practice', subs:all, kind:'practice'};
+  const per = Math.ceil(subs.length/core);
+  const chunk = subs.slice(i*per, (i+1)*per);
+  if (!chunk.length) return {focus:'Mixed practice & review of mistakes', subs:all, kind:'practice'};
+  return {focus:chunk.map(s => s.name).join(' + '), subs:chunk.map(s => s.name), kind:'learn'};
+}
+function buildSchedule(){
+  const warn = [];
+  const examD = parseYmd(state.exam.date);
+  const t0 = today();
+  const nowMin = new Date().getHours()*60 + new Date().getMinutes();
+  const dates = [];
+  for (let d = new Date(t0); d < examD; d = addDays(d,1)) {
+    if (!state.prefs.days.includes(d.getDay())) continue;
+    if (ymd(d) === ymd(t0) && nowMin > toMin(state.prefs.end)-30) continue;
+    dates.push(ymd(d));
+  }
+  const done = state.sessions.filter(s => s.status === 'done');
+  if (!dates.length) {
+    state.sessions = done; state.finalSlot = null;
+    state.warnings = ['There are no study days before the exam. Pick more study days or check the exam date.'];
+    return;
+  }
+  const lastDate = dates[dates.length-1];
+  const fs = findSlot(lastDate, FINAL_MIN, done, null);
+  state.finalSlot = fs == null ? null : {date:lastDate, start:fs, end:fs+FINAL_MIN};
+  if (fs == null) warn.push('No free '+FINAL_MIN+'-minute slot for the final quiz on '+niceDate(lastDate)+'.');
+  const studyDates = dates.length > 1 ? dates.slice(0,-1) : dates;
+  if (dates.length === 1) warn.push('Only one study day is available, so spaced practice is not possible. Adding another day is recommended.');
+
+  const order = state.topics.map(t => ({t, m:mastery(t.id) ?? 0})).sort((a,b) => a.m-b.m);
+  const plan = {}; let maxNeed = 0;
+  for (const {t,m} of order) {
+    const tg = TARGET[statusOf(m)];
+    const doneN = done.filter(s => s.topicId === t.id).length;
+    plan[t.id] = {need:Math.max(0, tg.count-doneN), minutes:tg.min};
+    maxNeed = Math.max(maxNeed, plan[t.id].need);
+  }
+  const queue = [];
+  for (let r = 0; r < maxNeed; r++) for (const {t} of order) if (r < plan[t.id].need) queue.push(t);
+
+  const fresh = []; let unplaced = 0;
+  const tryPlace = (t, p, fromIdx, taken) => {
+    for (let i = fromIdx; i < studyDates.length; i++) {
+      const d = studyDates[i];
+      if (minutesOn(d, taken, state.finalSlot) + p.minutes > state.prefs.maxMin) continue; // daily limit
+      const st = findSlot(d, p.minutes, taken, state.finalSlot);
+      if (st == null) continue;
+      return {id:uid(), topicId:t.id, date:d, start:st, end:st+p.minutes, minutes:p.minutes, status:'planned'};
+    }
+    return null;
+  };
+  for (const t of queue) {
+    const p = plan[t.id];
+    const taken = done.concat(fresh);
+    const lastForTopic = taken.filter(s => s.topicId === t.id).map(s => s.date).sort().pop() || '';
+    const lastIdx = lastForTopic ? studyDates.filter(d => d <= lastForTopic).length - 1 : -1;
+    // Spacing: spread a topic's remaining sessions evenly over the remaining study days,
+    // and never put two sessions of the same topic on one day.
+    const remainingDays = studyDates.length - (lastIdx + 1);
+    const leftForTopic = p.need - fresh.filter(x => x.topicId === t.id).length;
+    const gap = Math.max(1, Math.floor(remainingDays / leftForTopic));
+    const s = (lastIdx < 0 ? tryPlace(t, p, 0, taken) : tryPlace(t, p, lastIdx + gap, taken)) || tryPlace(t, p, lastIdx + 1, taken);
+    if (s) fresh.push(s); else unplaced++;
+  }
+  if (unplaced) warn.push(unplaced+' study session(s) did not fit into your free time before the exam. Weak topics were placed first. Add study days or widen your study hours.');
+
+  for (const t of state.topics) {
+    const mine = done.concat(fresh).filter(s => s.topicId === t.id).sort((a,b) => (a.date+fmt(a.start)).localeCompare(b.date+fmt(b.start)));
+    mine.forEach((s,i) => { if (s.status === 'done') return; s.index = i+1; s.total = mine.length; Object.assign(s, focusFor(t, i, mine.length)); });
+  }
+  state.sessions = done.concat(fresh).sort((a,b) => (a.date+fmt(a.start)).localeCompare(b.date+fmt(b.start)));
+  state.warnings = warn;
+}
+
+// ---------- Material extraction ----------
+async function handleFile(input){
+  const f = input.files[0]; if (!f) return;
+  const ext = f.name.split('.').pop().toLowerCase();
+  setNotice('info', 'Reading '+f.name+' ...'); render();
+  try {
+    const buf = await f.arrayBuffer();
+    let pages;
+    if (ext === 'pdf') pages = await extractPdf(buf);
+    else if (ext === 'docx') pages = await extractDocx(buf);
+    else if (ext === 'pptx') pages = await extractPptx(buf);
+    else if (ext === 'ppt' || ext === 'doc') throw new Error('Old .'+ext+' files are not supported. Save the file as .'+ext+'x first.');
+    else throw new Error('Unsupported file type. Use a text-based PDF, DOCX, or PPTX.');
+    pages = pages.filter(p => p.text.trim());
+    const chars = pages.reduce((n,p) => n+p.text.length, 0);
+    if (chars < 200) throw new Error('Very little text was found. The file may be scanned or image-based, which this prototype cannot read.');
+    resetLearning();
+    state.material = {name:f.name, pages}; state.usingDemo = false;
+    setNotice('ok', 'Read '+pages.length+' '+(ext === 'pptx' ? 'slides' : ext === 'docx' ? 'parts' : 'pages')+' ('+chars.toLocaleString()+' characters) from '+f.name+'.');
+  } catch (e) {
+    setNotice('bad', e.message || String(e));
+  }
+  input.value = '';
+  save(); render();
+}
+async function extractPdf(buf){
+  if (typeof pdfjsLib === 'undefined') throw new Error('The PDF reader did not load. Check your internet connection.');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const pdf = await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+  const pages = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const tc = await page.getTextContent();
+    pages.push({n:i, label:'Page '+i, text:tc.items.map(it => it.str + (it.hasEOL ? '\n' : ' ')).join('').replace(/[ \t]+/g,' ').trim()});
+  }
+  return pages;
+}
+async function extractDocx(buf){
+  if (typeof mammoth === 'undefined') throw new Error('The DOCX reader did not load. Check your internet connection.');
+  const res = await mammoth.extractRawText({arrayBuffer:buf});
+  const paras = res.value.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  const pages = []; let cur = '';
+  for (const p of paras) {               // DOCX has no fixed pages: group paragraphs into parts
+    if (cur && (cur.length + p.length) > 1800) { pages.push(cur); cur = ''; }
+    cur += (cur ? '\n' : '') + p;
+  }
+  if (cur) pages.push(cur);
+  return pages.map((text,i) => ({n:i+1, label:'Part '+(i+1), text}));
+}
+async function extractPptx(buf){
+  if (typeof JSZip === 'undefined') throw new Error('The PPTX reader did not load. Check your internet connection.');
+  const zip = await JSZip.loadAsync(buf);
+  const slides = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+    .sort((a,b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
+  const pages = [];
+  for (const name of slides) {
+    const xml = await zip.file(name).async('string');
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const paras = [...doc.getElementsByTagNameNS('*','p')].map(p => [...p.getElementsByTagNameNS('*','t')].map(t => t.textContent).join('')).filter(s => s.trim());
+    const n = Number(name.match(/(\d+)\.xml$/)[1]);
+    pages.push({n, label:'Slide '+n, text:paras.join('\n')});
+  }
+  return pages;
+}
+function useDemoMaterial(){
+  resetLearning();
+  state.material = JSON.parse(JSON.stringify(DEMO_MATERIAL)); state.usingDemo = true;
+  setNotice('info', 'Loaded the demo material. It is synthetic content written for this prototype.');
+  save(); render();
+}
+function resetLearning(){
+  Object.assign(state, {topics:[], questions:[], selfAssess:{}, diagDone:false, attempts:[], sessions:[], finalSlot:null, warnings:[], expCache:{}, quiz:null, activeSession:null, finalResult:null});
+}
+
+// ---------- Gemini ----------
+function materialText(pages){ return pages.map(p => '[Page '+p.n+'] ('+p.label+')\n'+p.text).join('\n\n'); }
+async function gemini(prompt){
+  if (!apiKey) throw new Error('Add a Gemini API key in Settings first.');
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(state.model)+':generateContent';
+  const res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
+    body:JSON.stringify({contents:[{role:'user', parts:[{text:prompt}]}], generationConfig:{responseMimeType:'application/json', temperature:0.4}})});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || ('HTTP '+res.status);
+    if (res.status === 429) throw new Error('Gemini quota or rate limit reached (429). Wait and retry, or switch to another model in Settings. Details: '+msg);
+    throw new Error('Gemini error: '+msg);
+  }
+  const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+  try { return JSON.parse(text); } catch (e) { throw new Error('Gemini returned text that is not valid JSON. Try again.'); }
+}
+const MAX_CHARS = 120000;
+async function generateBank(){
+  const pages = state.material.pages;
+  const txt = materialText(pages);
+  if (txt.length > MAX_CHARS) { setNotice('bad', 'This material has '+txt.length.toLocaleString()+' characters, above the prototype limit of '+MAX_CHARS.toLocaleString()+'. Upload a shorter file (for example one or two lectures).'); render(); return; }
+  setNotice('info', 'Asking Gemini to split the material into topics and write a question bank ...'); render();
+  const prompt = `You create a diagnostic question bank from lecture material for a study app.
+Rules:
+- Use ONLY the material below. Do not add facts that are not in it.
+- Split the material into 3-5 topics. For each topic, list 2-4 subtopics in the order they appear, each with its page range.
+- For each topic, write 8 multiple-choice questions spread across its subtopics. Each question has exactly 4 options, exactly one correct answer, a one-sentence explanation, and the page number where the answer is found.
+- Write in the same language as the material.
+Return JSON only, in this shape:
+{"topics":[{"name":"...","pages":[1,3],"subtopics":[{"name":"...","pages":[1,1]}],"questions":[{"subtopic":"...","question":"...","options":["...","...","...","..."],"answer_index":0,"explanation":"...","page":1}]}]}
+
+Material (each page starts with [Page N]):
+${txt}`;
+  try {
+    const out = await gemini(prompt);
+    const maxPage = Math.max(...pages.map(p => p.n));
+    const {topics, questions, dropped} = validateBank(out, maxPage);
+    resetLearning();
+    state.topics = topics; state.questions = questions; state.usingDemo = false;
+    setNotice(dropped ? 'warn' : 'ok', 'Gemini created '+topics.length+' topics and '+questions.length+' questions.'+(dropped ? ' '+dropped+' invalid question(s) were removed.' : '')+' Review a few questions before relying on them.');
+    state.tab = 'diagnostic';
+  } catch (e) { setNotice('bad', e.message); }
+  save(); render();
+}
+function validateBank(out, maxPage){
+  if (!out || !Array.isArray(out.topics) || !out.topics.length) throw new Error('Gemini response has no topics. Try again.');
+  const okRange = r => Array.isArray(r) && r.length === 2 && r.every(n => Number.isInteger(n) && n >= 1 && n <= maxPage) && r[0] <= r[1];
+  const topics = [], questions = []; let dropped = 0;
+  out.topics.slice(0,6).forEach((t,ti) => {
+    if (!t || typeof t.name !== 'string') return;
+    const id = 't'+(ti+1);
+    const subs = (Array.isArray(t.subtopics) ? t.subtopics : []).filter(s => s && typeof s.name === 'string' && okRange(s.pages)).map(s => ({name:s.name, pages:s.pages}));
+    const pagesRange = okRange(t.pages) ? t.pages : (subs.length ? [subs[0].pages[0], subs[subs.length-1].pages[1]] : [1,maxPage]);
+    const qs = [];
+    (Array.isArray(t.questions) ? t.questions : []).forEach(q => {
+      const valid = q && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length === 4 && q.options.every(o => typeof o === 'string')
+        && Number.isInteger(q.answer_index) && q.answer_index >= 0 && q.answer_index <= 3 && Number.isInteger(q.page) && q.page >= 1 && q.page <= maxPage;
+      if (!valid) { dropped++; return; }
+      qs.push({id:uid(), topicId:id, subtopic:String(q.subtopic || ''), q:q.question, options:q.options, answer:q.answer_index, explanation:String(q.explanation || ''), page:q.page});
+    });
+    if (qs.length < 2) { dropped += qs.length; return; }
+    topics.push({id, name:t.name, pages:pagesRange, subtopics:subs});
+    questions.push(...qs);
+  });
+  if (!topics.length) throw new Error('No usable topics came back from Gemini. Try again.');
+  return {topics, questions, dropped};
+}
+function useDemoBank(){
+  resetLearning();
+  state.topics = JSON.parse(JSON.stringify(DEMO_TOPICS));
+  state.questions = DEMO_QUESTIONS.map((q,i) => Object.assign({id:'d'+i}, q));
+  state.usingDemo = true;
+  setNotice('info', 'Using the built-in demo question bank (prepared in advance, not generated live).');
+  state.tab = 'diagnostic';
+  save(); render();
+}
+async function generateMoreQuestions(topicId){
+  const t = topicById(topicId);
+  const pages = state.material.pages.filter(p => p.n >= t.pages[0] && p.n <= t.pages[1]);
+  const existing = state.questions.filter(q => q.topicId === topicId).map(q => '- '+q.q).join('\n');
+  setNotice('info', 'Asking Gemini for more questions on '+t.name+' ...'); render();
+  try {
+    const out = await gemini(`Write 4 new multiple-choice questions about the topic "${t.name}" using ONLY the material below. Do not repeat these existing questions:
+${existing}
+Each question has exactly 4 options, one correct answer, a one-sentence explanation, and the page number of the answer.
+Return JSON only: {"questions":[{"subtopic":"...","question":"...","options":["...","...","...","..."],"answer_index":0,"explanation":"...","page":${t.pages[0]}}]}
+
+Material:
+${materialText(pages)}`);
+    const maxPage = Math.max(...state.material.pages.map(p => p.n));
+    const {questions} = validateBank({topics:[{name:t.name, pages:t.pages, subtopics:t.subtopics, questions:out.questions}]}, maxPage);
+    questions.forEach(q => q.topicId = topicId);
+    state.questions.push(...questions);
+    setNotice('ok', 'Added '+questions.length+' new questions for '+t.name+'.');
+  } catch (e) { setNotice('bad', e.message); }
+  save(); render();
+}
+async function explainSession(simpler){
+  const s = state.sessions.find(x => x.id === state.activeSession); if (!s) return;
+  const t = topicById(s.topicId);
+  const key = s.topicId+'|'+s.focus+(simpler ? '|simple' : '');
+  if (state.usingDemo) {
+    state.expCache[key] = demoExplanation(s, simpler);
+    save(); render(); return;
+  }
+  const subs = t.subtopics.filter(x => s.subs.includes(x.name));
+  const range = subs.length ? [Math.min(...subs.map(x => x.pages[0])), Math.max(...subs.map(x => x.pages[1]))] : t.pages;
+  const pages = state.material.pages.filter(p => p.n >= range[0] && p.n <= range[1]);
+  setNotice('info', 'Asking Gemini for a step-by-step explanation ...'); render();
+  try {
+    const out = await gemini(`You are a tutor for a university student. Explain the following subtopics step by step, using ONLY the material provided. If the material is too thin to explain something, say so instead of inventing content.${simpler ? ' Use very simple words and one everyday analogy.' : ''}
+Topic: ${t.name}
+Subtopics: ${s.subs.join(', ')}
+Return JSON only: {"steps":[{"title":"...","text":"..."}],"example":"...","summary":"..."} with 3-5 steps.
+
+Material:
+${materialText(pages)}`);
+    if (!Array.isArray(out.steps) || !out.steps.length) throw new Error('Gemini explanation came back empty. Try again.');
+    state.expCache[key] = {steps:out.steps.map(x => ({title:String(x.title || ''), text:String(x.text || '')})), example:String(out.example || ''), summary:String(out.summary || ''), pages:range, source:'gemini'};
+    state.notice = null;
+  } catch (e) { setNotice('bad', e.message); }
+  save(); render();
+}
+function demoExplanation(s, simpler){
+  const t = topicById(s.topicId);
+  const steps = [], examples = [], summaries = [];
+  s.subs.forEach(name => { const e = DEMO_EXPLANATIONS[name]; if (e) { steps.push(...e.steps.map(x => ({title:name+': '+x.title, text:x.text}))); examples.push(e.example); summaries.push(e.summary); } });
+  const subs = t.subtopics.filter(x => s.subs.includes(x.name));
+  const range = subs.length ? [Math.min(...subs.map(x => x.pages[0])), Math.max(...subs.map(x => x.pages[1]))] : t.pages;
+  return {steps: simpler ? steps.filter((_,i) => i % 3 !== 0) : steps, example:examples.join('\n'), summary:summaries.join(' '), pages:range, source:'demo'};
+}
+
+// ---------- Quiz engine ----------
+function startQuiz(kind, qids, context){
+  state.quiz = {kind, qids, answers:{}, submitted:false, context:context || null};
+  save(); render();
+}
+function answer(qid, idx){ if (!state.quiz || state.quiz.submitted) return; state.quiz.answers[qid] = idx; save(); render(); }
+function submitQuiz(){
+  const qz = state.quiz; if (!qz) return;
+  const missing = qz.qids.filter(id => qz.answers[id] == null).length;
+  if (missing) { setNotice('warn', 'Answer all questions first ('+missing+' left).'); render(); return; }
+  qz.submitted = true; state.notice = null;
+  qz.qids.forEach(id => { const q = state.questions.find(x => x.id === id); state.attempts.push({qid:id, topicId:q.topicId, correct:qz.answers[id] === q.answer, phase:qz.kind}); });
+  if (qz.kind === 'diag') state.diagDone = true;
+  if (qz.kind === 'check') afterCheck(qz.context.sessionId);
+  if (qz.kind === 'final') computeFinal();
+  save(); render();
+}
+function pickQuestions(topicId, n, preferSubs, avoid){
+  const used = usedIds();
+  const pool = state.questions.filter(q => q.topicId === topicId && !used.has(q.id) && !(avoid || new Set()).has(q.id));
+  const preferred = preferSubs ? pool.filter(q => preferSubs.includes(q.subtopic)) : [];
+  const rest = pool.filter(q => !preferred.includes(q));
+  return preferred.concat(rest).slice(0, n).map(q => q.id);
+}
+function startDiagnostic(){
+  const qids = [];
+  state.topics.forEach(t => {
+    const used = usedIds();
+    const seenSubs = new Set();
+    const pool = state.questions.filter(q => q.topicId === t.id && !used.has(q.id));
+    const spread = pool.filter(q => { if (seenSubs.has(q.subtopic)) return false; seenSubs.add(q.subtopic); return true; });
+    qids.push(...spread.concat(pool.filter(q => !spread.includes(q))).slice(0, 2).map(q => q.id));
+  });
+  startQuiz('diag', qids);
+}
+function applySelfAssess(){
+  state.selfAssess = {};
+  state.topics.forEach(t => { const v = document.querySelector('input[name="sa-'+t.id+'"]:checked'); state.selfAssess[t.id] = v ? Number(v.value) : 0.25; });
+  state.diagDone = true;
+  setNotice('info', 'Using your self-assessment instead of a quiz. Your plan will adapt once you answer check quizzes.');
+  save(); render();
+}
+
+// ---------- Sessions ----------
+function openSession(id){ state.activeSession = id; state.sessionStep = 'learn'; state.quiz = null; state.notice = null; state.tab = 'plan'; save(); render(); window.scrollTo(0,0); }
+function closeSession(){ state.activeSession = null; state.quiz = null; save(); render(); }
+function startPractice(){
+  const s = state.sessions.find(x => x.id === state.activeSession);
+  const qids = pickQuestions(s.topicId, s.kind === 'review' ? 2 : 3, s.subs);
+  state.sessionStep = 'practice';
+  if (!qids.length) { state.quiz = null; setNotice('warn', 'No unused practice questions left for this topic.'); save(); render(); return; }
+  startQuiz('practice', qids, {sessionId:s.id});
+}
+function startCheck(){
+  const s = state.sessions.find(x => x.id === state.activeSession);
+  let qids = pickQuestions(s.topicId, 2, s.subs);
+  if (qids.length < 2) { const wrong = [...wrongIds()].filter(id => state.questions.find(q => q.id === id)?.topicId === s.topicId && !qids.includes(id)); qids = qids.concat(wrong).slice(0,2); }
+  state.sessionStep = 'check';
+  if (!qids.length) { state.quiz = null; setNotice('warn', 'No questions left for a check quiz on this topic. Generate more questions or finish the session.'); save(); render(); return; }
+  startQuiz('check', qids, {sessionId:s.id});
+}
+function afterCheck(sessionId){
+  const s = state.sessions.find(x => x.id === sessionId);
+  const before = state.sessions.filter(x => x.topicId === s.topicId && x.status === 'planned').length - 1;
+  s.status = 'done';
+  buildSchedule();
+  const after = state.sessions.filter(x => x.topicId === s.topicId && x.status === 'planned').length;
+  const m = mastery(s.topicId);
+  const t = topicById(s.topicId);
+  let change = after > before ? 'one more session was added' : after < before ? 'the remaining sessions were reduced' : 'the remaining plan stays the same';
+  setNotice('ok', 'Session finished. '+t.name+' is now at '+pct(m)+' ('+TARGET[statusOf(m)].label.toLowerCase()+'), so '+change+'.');
+  state.sessionStep = 'result';
+}
+function finishWithoutCheck(){
+  const s = state.sessions.find(x => x.id === state.activeSession);
+  s.status = 'done'; buildSchedule();
+  setNotice('info', 'Session marked as done without a check quiz.');
+  state.activeSession = null; state.quiz = null; save(); render();
+}
+function skipSession(id){
+  state.sessions = state.sessions.filter(s => s.id !== id);
+  buildSchedule();
+  setNotice('info', 'The session was removed and the plan was rebuilt in your remaining free time.');
+  save(); render();
+}
+
+// ---------- Final quiz ----------
+function startFinal(){
+  const used = usedIds(), wrong = wrongIds();
+  const qids = [];
+  state.topics.forEach(t => {
+    const base = diagScore(t.id);
+    const n = statusOf(base) === 'weak' ? 5 : statusOf(base) === 'medium' ? 4 : 3; // weaker topics get more questions
+    const mine = state.questions.filter(q => q.topicId === t.id);
+    const ordered = mine.filter(q => !used.has(q.id)).concat(mine.filter(q => used.has(q.id) && wrong.has(q.id)), mine.filter(q => used.has(q.id) && !wrong.has(q.id)));
+    qids.push(...ordered.slice(0, n).map(q => q.id));
+  });
+  state.finalResult = null;
+  startQuiz('final', shuffle(qids));
+}
+function diagScore(topicId){
+  const at = attemptsFor(topicId, ['diag']);
+  if (at.length) return at.filter(a => a.correct).length / at.length;
+  return state.selfAssess[topicId] ?? null;
+}
+function computeFinal(){
+  const ids = new Set(state.quiz.qids);
+  const rows = state.topics.map(t => {
+    const at = state.attempts.filter(a => a.phase === 'final' && ids.has(a.qid) && a.topicId === t.id);
+    const score = at.length ? at.filter(a => a.correct).length / at.length : null;
+    const status = score == null ? 'n/a' : score >= 0.8 ? 'ready' : score >= 0.6 ? 'almost' : 'notready';
+    return {topicId:t.id, name:t.name, before:diagScore(t.id), after:score, status, wrong:at.filter(a => !a.correct).length};
+  });
+  state.finalResult = {rows, date:ymd(today())};
+}
+
+// ---------- Schedule inputs ----------
+function addEvent(){
+  const title = document.getElementById('evTitle').value.trim() || 'Activity';
+  const type = document.getElementById('evType').value;
+  const day = Number(document.getElementById('evDay').value);
+  const start = document.getElementById('evStart').value, end = document.getElementById('evEnd').value;
+  if (!start || !end || toMin(end) <= toMin(start)) { setNotice('warn', 'End time must be after start time.'); render(); return; }
+  state.events.push({id:uid(), title, type, day, start, end});
+  state.notice = null; rebuildIfPlanned(); save(); render();
+}
+function removeEvent(id){ state.events = state.events.filter(e => e.id !== id); rebuildIfPlanned(); save(); render(); }
+function saveExamPrefs(){
+  state.exam.course = document.getElementById('exCourse').value.trim();
+  state.exam.date = document.getElementById('exDate').value || state.exam.date;
+  state.exam.time = document.getElementById('exTime').value || '08:00';
+  const days = DAY_ORDER.filter(d => document.getElementById('pd'+d).checked);
+  if (!days.length) { setNotice('warn', 'Pick at least one study day.'); render(); return; }
+  const st = document.getElementById('pStart').value, en = document.getElementById('pEnd').value;
+  if (toMin(en) - toMin(st) < 30) { setNotice('warn', 'Study hours must cover at least 30 minutes.'); render(); return; }
+  state.prefs = {days, start:st, end:en, maxMin:Math.max(30, Number(document.getElementById('pMax').value) || 120)};
+  if (parseYmd(state.exam.date) <= today()) setNotice('warn', 'The exam date should be in the future.');
+  else setNotice('ok', 'Exam and study preferences saved.');
+  rebuildIfPlanned(); save(); render();
+}
+function rebuildIfPlanned(){ if (state.sessions.length || state.finalSlot) buildSchedule(); }
+function loadSampleSchedule(){
+  state.events = [
+    {id:uid(), title:'Database Systems', type:'class', day:1, start:'08:00', end:'10:30'},
+    {id:uid(), title:'Calculus', type:'class', day:2, start:'08:00', end:'10:00'},
+    {id:uid(), title:'Algorithms', type:'class', day:3, start:'13:00', end:'15:30'},
+    {id:uid(), title:'Student org meeting', type:'org', day:3, start:'19:00', end:'20:00'},
+    {id:uid(), title:'Statistics', type:'class', day:4, start:'09:00', end:'11:30'},
+    {id:uid(), title:'Lab work', type:'class', day:5, start:'13:00', end:'16:00'}
+  ];
+  state.exam = {course:'Database Systems', date:ymd(addDays(today(), 12)), time:'08:00'};
+  state.prefs = {days:[1,3,4,6], start:'19:00', end:'21:30', maxMin:120};
+  setNotice('info', 'Loaded a sample schedule (synthetic data for the demo).');
+  rebuildIfPlanned(); save(); render();
+}
+function makePlan(){
+  if (!state.topics.length) { setNotice('warn', 'Prepare material and a quiz first.'); render(); return; }
+  state.sessions = state.sessions.filter(s => s.status === 'done');
+  buildSchedule();
+  state.tab = 'plan';
+  setNotice('ok', 'Study plan created from your quiz results and free time. Weak topics come first and are spread across days.');
+  save(); render();
+}
+
+// ---------- Rendering ----------
+const TABS = [['schedule','1. Schedule'],['material','2. Material'],['diagnostic','3. Diagnostic quiz'],['plan','4. Study plan'],['final','5. Final quiz']];
+function go(tab){ state.tab = tab; state.notice = null; if (tab !== 'plan') { state.activeSession = null; } if (state.quiz && !state.quiz.submitted && tab !== tabForQuiz()) state.quiz = null; save(); render(); }
+function tabForQuiz(){ return {diag:'diagnostic', practice:'plan', check:'plan', final:'final'}[state.quiz?.kind]; }
+function render(){
+  document.getElementById('tabs').innerHTML = TABS.map(([k,l]) => `<button class="tab ${state.tab === k ? 'active' : ''}" onclick="go('${k}')">${l}</button>`).join('');
+  document.getElementById('demoFlag').innerHTML = state.usingDemo ? '<span class="demo-flag">Demo data</span>' : '';
+  const v = document.getElementById('view');
+  const notice = state.notice ? `<div class="notice ${state.notice.type}">${esc(state.notice.text)}</div>` : '';
+  const views = {schedule:viewSchedule, material:viewMaterial, diagnostic:viewDiagnostic, plan:viewPlan, final:viewFinal};
+  v.innerHTML = notice + views[state.tab]();
+}
+function weekView(){
+  const t0 = today();
+  const mon = addDays(t0, -((t0.getDay()+6)%7) + state.weekOffset*7);
+  const days = [...Array(7)].map((_,i) => addDays(mon,i));
+  const cols = days.map(d => {
+    const ds = ymd(d), wd = d.getDay();
+    const items = [];
+    state.events.filter(e => e.day === wd).forEach(e => items.push({s:toMin(e.start), html:`<div class="blk ${e.type}">${e.start}–${e.end}<br>${esc(e.title)}</div>`}));
+    state.sessions.filter(s => s.date === ds).forEach(s => { const t = topicById(s.topicId); items.push({s:s.start, html:`<div class="blk study ${s.status}" onclick="openSession('${s.id}')" title="Open session">${fmt(s.start)}–${fmt(s.end)}<br><b>${esc(t ? t.name : '')}</b> ${s.index}/${s.total}</div>`}); });
+    if (state.finalSlot && state.finalSlot.date === ds) items.push({s:state.finalSlot.start, html:`<div class="blk final">${fmt(state.finalSlot.start)}–${fmt(state.finalSlot.end)}<br>Final readiness quiz</div>`});
+    if (state.exam.date === ds) items.push({s:toMin(state.exam.time), html:`<div class="blk exam">${state.exam.time}<br>EXAM: ${esc(state.exam.course || 'Exam')}</div>`});
+    items.sort((a,b) => a.s-b.s);
+    return `<div class="day ${ds === ymd(t0) ? 'today' : ''}"><div class="dayhead">${DAY_NAMES[wd]} ${d.getDate()}/${d.getMonth()+1}</div>${items.map(i => i.html).join('') || '<div class="muted small">Free</div>'}</div>`;
+  }).join('');
+  return `<div class="row" style="justify-content:space-between;margin-bottom:8px"><b>Week of ${days[0].getDate()} ${days[0].toLocaleString('en',{month:'short'})}</b>
+    <div><button onclick="state.weekOffset--;save();render()">‹ Prev</button> <button onclick="state.weekOffset=0;save();render()">This week</button> <button onclick="state.weekOffset++;save();render()">Next ›</button></div></div>
+    <div class="week">${cols}</div>
+    <p class="small muted" style="margin-top:8px">Grey: classes · Purple: organization · Blue: study sessions (click to open) · Yellow: final quiz · Red: exam</p>`;
+}
+function viewSchedule(){
+  const ev = state.events.slice().sort((a,b) => (DAY_ORDER.indexOf(a.day)-DAY_ORDER.indexOf(b.day)) || a.start.localeCompare(b.start));
+  return `<div class="card"><h2>Your schedule</h2><p class="sub">Add weekly classes and activities, then set your exam and the days you want to study.</p>
+    <div class="row">
+      <div><label>Activity</label><input id="evTitle" placeholder="e.g. Database Systems"></div>
+      <div><label>Type</label><select id="evType"><option value="class">Class</option><option value="org">Organization</option><option value="other">Other</option></select></div>
+      <div><label>Day</label><select id="evDay">${DAY_ORDER.map(d => `<option value="${d}">${DAY_NAMES[d]}</option>`).join('')}</select></div>
+      <div><label>Start</label><input id="evStart" type="time" value="08:00"></div>
+      <div><label>End</label><input id="evEnd" type="time" value="10:00"></div>
+      <div><button class="primary" onclick="addEvent()">Add</button></div>
+      <div><button onclick="loadSampleSchedule()">Load sample schedule</button></div>
+    </div>
+    ${ev.length ? `<table style="margin-top:12px"><tr><th>Day</th><th>Time</th><th>Activity</th><th>Type</th><th></th></tr>${ev.map(e => `<tr><td>${DAY_NAMES[e.day]}</td><td>${e.start}–${e.end}</td><td>${esc(e.title)}</td><td>${e.type}</td><td><button onclick="removeEvent('${e.id}')">Remove</button></td></tr>`).join('')}</table>` : '<p class="muted small" style="margin-top:12px">No activities yet.</p>'}
+  </div>
+  <div class="card"><h2>Exam and study preferences</h2>
+    <div class="row">
+      <div><label>Course</label><input id="exCourse" value="${esc(state.exam.course)}" placeholder="e.g. Database Systems"></div>
+      <div><label>Exam date</label><input id="exDate" type="date" value="${state.exam.date}"></div>
+      <div><label>Exam time</label><input id="exTime" type="time" value="${state.exam.time}"></div>
+    </div>
+    <h3>Study days (at least one)</h3>
+    <div class="row">${DAY_ORDER.map(d => `<label style="display:flex;gap:4px;align-items:center;color:var(--text)"><input type="checkbox" id="pd${d}" ${state.prefs.days.includes(d) ? 'checked' : ''}> ${DAY_NAMES[d]}</label>`).join('')}</div>
+    <div class="row" style="margin-top:10px">
+      <div><label>Study from</label><input id="pStart" type="time" value="${state.prefs.start}"></div>
+      <div><label>Study until</label><input id="pEnd" type="time" value="${state.prefs.end}"></div>
+      <div><label>Max study minutes per day</label><input id="pMax" type="number" min="30" step="15" value="${state.prefs.maxMin}"></div>
+      <div><button class="primary" onclick="saveExamPrefs()">Save</button></div>
+    </div>
+  </div>
+  <div class="card"><h2>Calendar</h2>${weekView()}</div>
+  <div class="row"><span class="spacer"></span><button class="primary" onclick="go('material')">Next: upload material ›</button></div>`;
+}
+function viewMaterial(){
+  const m = state.material;
+  return `<div class="card"><h2>Lecture material</h2><p class="sub">Upload a text-based PDF, DOCX, or PPTX. Scanned or image-only files cannot be read in this prototype.</p>
+    <div class="row">
+      <div><input type="file" accept=".pdf,.docx,.pptx,.ppt,.doc" onchange="handleFile(this)"></div>
+      <div><button onclick="useDemoMaterial()">Use demo material</button></div>
+    </div>
+    ${m ? `<h3>${esc(m.name)}</h3><p class="small muted">${m.pages.length} section(s) extracted.</p>
+      <details><summary class="small">Preview extracted text</summary><div class="source">${esc(m.pages.slice(0,5).map(p => '['+p.label+'] '+p.text).join('\n\n'))}${m.pages.length > 5 ? '\n\n...' : ''}</div></details>` : ''}
+  </div>
+  ${m ? `<div class="card"><h2>Create the question bank</h2>
+    <p class="sub">Gemini splits the material into topics and writes 8 questions per topic, each linked to a source page. This is done once and saved.</p>
+    <div class="row">
+      <button class="primary" onclick="generateBank()" ${apiKey ? '' : 'disabled'}>Generate with Gemini</button>
+      ${state.usingDemo ? '<button onclick="useDemoBank()">Use prepared demo question bank</button>' : ''}
+    </div>
+    ${apiKey ? '' : '<p class="small muted" style="margin-top:8px">Add a Gemini API key in Settings to generate from your own file.'+(state.usingDemo ? ' The demo material also works with the prepared question bank, no key needed.' : '')+'</p>'}
+    ${state.topics.length ? `<h3>Topics found</h3><table><tr><th>Topic</th><th>Source</th><th>Subtopics</th><th>Questions</th></tr>${state.topics.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(pageLabel(t.pages[0]))}–${esc(pageLabel(t.pages[1]))}</td><td>${esc(t.subtopics.map(s => s.name).join(', '))}</td><td>${state.questions.filter(q => q.topicId === t.id).length}</td></tr>`).join('')}</table>
+      <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="primary" onclick="go('diagnostic')">Next: diagnostic quiz ›</button></div>` : ''}
+  </div>` : ''}`;
+}
+function quizHtml(){
+  const qz = state.quiz;
+  const items = qz.qids.map((id,i) => {
+    const q = state.questions.find(x => x.id === id); const t = topicById(q.topicId);
+    const opts = q.options.map((o,oi) => {
+      let cls = '';
+      if (qz.submitted) { if (oi === q.answer) cls = 'correct'; else if (qz.answers[id] === oi) cls = 'wrong'; }
+      return `<label class="opt ${cls}"><input type="radio" name="q-${id}" ${qz.answers[id] === oi ? 'checked' : ''} ${qz.submitted ? 'disabled' : ''} onclick="answer('${id}',${oi})"> <span>${esc(o)}</span></label>`;
+    }).join('');
+    const fb = qz.submitted ? `<div class="fb">${qz.answers[id] === q.answer ? '✅ Correct.' : '❌ Not quite.'} ${esc(q.explanation)} <span class="muted">(Source: ${esc(pageLabel(q.page))})</span></div>` : '';
+    return `<div class="q"><div class="meta">Question ${i+1} · ${esc(t.name)}${q.subtopic ? ' · '+esc(q.subtopic) : ''}</div><div><b>${esc(q.q)}</b></div>${opts}${fb}</div>`;
+  }).join('');
+  return items + (qz.submitted ? '' : `<button class="primary" onclick="submitQuiz()">Submit answers</button>`);
+}
+function masteryTable(){
+  return `<table><tr><th>Topic</th><th>Score</th><th>Status</th><th>Planned sessions</th></tr>${state.topics.map(t => {
+    const m = mastery(t.id), st = statusOf(m), tg = TARGET[st];
+    return `<tr><td>${esc(t.name)}</td><td><div class="bar"><i style="width:${Math.round((m ?? 0)*100)}%"></i></div><span class="small">${pct(m)}</span></td><td><span class="pill ${st}">${tg.label}</span></td><td class="small">${tg.count} × ${tg.min} min</td></tr>`;
+  }).join('')}</table>`;
+}
+function viewDiagnostic(){
+  if (!state.topics.length) return `<div class="card"><h2>Diagnostic quiz</h2><p class="sub">Prepare material and a question bank first.</p><button onclick="go('material')">Go to material</button></div>`;
+  if (state.quiz && state.quiz.kind === 'diag') {
+    return `<div class="card"><h2>Diagnostic quiz</h2><p class="sub">${state.quiz.qids.length} questions, 2 per topic. Answer honestly: the plan is built from these results.</p>${quizHtml()}
+      ${state.quiz.submitted ? `<h3>Your results</h3>${masteryTable()}<div class="row" style="margin-top:12px"><span class="spacer"></span><button class="primary" onclick="makePlan()">Build my study plan ›</button></div>` : ''}</div>`;
+  }
+  return `<div class="card"><h2>Diagnostic quiz</h2><p class="sub">A short quiz shows which topics you have not mastered yet.</p>
+      <button class="primary" onclick="startDiagnostic()">Start diagnostic quiz (${state.topics.length*2} questions)</button></div>
+    <div class="card"><h2>Or choose priority topics yourself</h2><p class="sub">Quick option when you already know what is hard. Results are less precise than a quiz.</p>
+      <table>${state.topics.map(t => `<tr><td>${esc(t.name)}</td><td>
+        <label style="display:inline-flex;gap:4px;color:var(--text)"><input type="radio" name="sa-${t.id}" value="0.25" checked> Hard</label>
+        <label style="display:inline-flex;gap:4px;color:var(--text);margin-left:10px"><input type="radio" name="sa-${t.id}" value="0.6"> So-so</label>
+        <label style="display:inline-flex;gap:4px;color:var(--text);margin-left:10px"><input type="radio" name="sa-${t.id}" value="0.9"> Easy</label></td></tr>`).join('')}</table>
+      <button style="margin-top:10px" onclick="applySelfAssess()">Use my choices</button></div>
+    ${state.diagDone ? `<div class="card"><h3 style="margin-top:0">Current mastery</h3>${masteryTable()}<div class="row" style="margin-top:12px"><span class="spacer"></span><button class="primary" onclick="makePlan()">Build my study plan ›</button></div></div>` : ''}`;
+}
+function sessionView(){
+  const s = state.sessions.find(x => x.id === state.activeSession);
+  if (!s) { state.activeSession = null; return viewPlan(); }
+  const t = topicById(s.topicId);
+  const key = s.topicId+'|'+s.focus, keyS = key+'|simple';
+  const exp = state.expCache[keyS] || state.expCache[key];
+  const subs = t.subtopics.filter(x => s.subs.includes(x.name));
+  const range = subs.length ? [Math.min(...subs.map(x => x.pages[0])), Math.max(...subs.map(x => x.pages[1]))] : t.pages;
+  const src = state.material.pages.filter(p => p.n >= range[0] && p.n <= range[1]);
+  const step = state.sessionStep;
+  let body = '';
+  if (step === 'learn') {
+    body = `<h3>1. Step-by-step explanation</h3>
+      ${exp ? `${exp.source === 'demo' ? '<p class="small muted">Prepared demo explanation.</p>' : '<p class="small muted">Generated by Gemini from the pages below. Check it against the source.</p>'}
+        ${exp.steps.map(x => `<div class="step"><b>${esc(x.title)}</b><br>${esc(x.text)}</div>`).join('')}
+        ${exp.example ? `<p><b>Example</b></p><div class="source">${esc(exp.example)}</div>` : ''}
+        ${exp.summary ? `<p><b>Summary:</b> ${esc(exp.summary)}</p>` : ''}
+        <button onclick="explainSession(true)" ${state.usingDemo || apiKey ? '' : 'disabled'}>Explain more simply</button>`
+      : `<button class="primary" onclick="explainSession(false)" ${state.usingDemo || apiKey ? '' : 'disabled'}>Show explanation</button>${state.usingDemo || apiKey ? '' : '<p class="small muted">Add a Gemini API key in Settings to generate explanations.</p>'}`}
+      <details style="margin-top:12px"><summary class="small">Open source material (${esc(pageLabel(range[0]))}–${esc(pageLabel(range[1]))})</summary><div class="source">${esc(src.map(p => '['+p.label+'] '+p.text).join('\n\n'))}</div></details>
+      <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="primary" onclick="startPractice()">Next: practice ›</button></div>`;
+  } else if (step === 'practice') {
+    body = `<h3>2. Practice</h3>${state.quiz ? quizHtml() : ''}
+      ${!state.quiz || state.quiz.submitted ? `<div class="row" style="margin-top:12px"><span class="spacer"></span><button class="primary" onclick="startCheck()">Next: check quiz ›</button></div>` : ''}`;
+  } else if (step === 'check') {
+    body = `<h3>3. Check quiz</h3><p class="small muted">The result updates your plan.</p>${state.quiz ? quizHtml() : `<div class="row">${apiKey && !state.usingDemo ? `<button onclick="generateMoreQuestions('${s.topicId}')">Generate more questions</button>` : ''}<button onclick="finishWithoutCheck()">Finish session</button></div>`}`;
+  } else {
+    body = `<h3>Session complete</h3>${masteryTable()}<div class="row" style="margin-top:12px"><span class="spacer"></span><button class="primary" onclick="closeSession()">Back to study plan</button></div>`;
+  }
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2>${esc(t.name)} · Session ${s.index}/${s.total}</h2>
+      <p class="sub">${niceDate(s.date)}, ${fmt(s.start)}–${fmt(s.end)} · Focus: ${esc(s.focus)} · Source: ${esc(pageLabel(range[0]))}–${esc(pageLabel(range[1]))}</p></div>
+      <button onclick="closeSession()">Close</button></div>${body}</div>`;
+}
+function viewPlan(){
+  if (state.activeSession) return sessionView();
+  if (!state.sessions.length && !state.finalSlot) return `<div class="card"><h2>Study plan</h2><p class="sub">Finish the diagnostic quiz (or choose priority topics) to build your plan.</p><button onclick="go('diagnostic')">Go to diagnostic quiz</button></div>`;
+  const planned = state.sessions.filter(s => s.status === 'planned');
+  const totalMin = planned.reduce((n,s) => n+s.minutes, 0);
+  const list = state.sessions.map(s => { const t = topicById(s.topicId); return `<div class="sess"><div><b>${niceDate(s.date)} · ${fmt(s.start)}–${fmt(s.end)}</b> — ${esc(t.name)} ${s.index}/${s.total}<br><span class="small muted">${esc(s.focus)}</span></div>
+    <div>${s.status === 'done' ? '<span class="pill strong">Done</span>' : `<button class="primary" onclick="openSession('${s.id}')">Open</button> <button onclick="skipSession('${s.id}')" title="Remove this session and rebuild the plan">Missed / skip</button>`}</div></div>`; }).join('');
+  return `${state.warnings.map(w => `<div class="notice warn">${esc(w)}</div>`).join('')}
+    <div class="card"><h2>Study plan until ${esc(state.exam.course || 'the exam')} (${niceDate(state.exam.date)})</h2>
+      <p class="sub">${planned.length} sessions left, ${Math.floor(totalMin/60)} h ${totalMin%60} min in total. Built by fixed rules: weak topics first, spread across days, within your study days and daily limit.</p>
+      <div class="list-sessions">${list}
+      ${state.finalSlot ? `<div class="sess"><div><b>${niceDate(state.finalSlot.date)} · ${fmt(state.finalSlot.start)}–${fmt(state.finalSlot.end)}</b> — Final readiness quiz</div><div><button onclick="go('final')">Open</button></div></div>` : ''}</div></div>
+    <div class="card"><h2>Calendar</h2>${weekView()}</div>
+    <div class="card"><h2>Mastery now</h2>${masteryTable()}</div>`;
+}
+function viewFinal(){
+  if (!state.topics.length) return `<div class="card"><h2>Final readiness quiz</h2><p class="sub">Prepare material first.</p></div>`;
+  if (state.quiz && state.quiz.kind === 'final') {
+    return `<div class="card"><h2>Final readiness quiz</h2><p class="sub">Mixed questions from all topics. Weaker topics get more questions.</p>${quizHtml()}</div>${state.quiz.submitted ? finalResultHtml() : ''}`;
+  }
+  const when = state.finalSlot ? `Recommended: ${niceDate(state.finalSlot.date)}, ${fmt(state.finalSlot.start)}–${fmt(state.finalSlot.end)}.` : 'Take it after your last study session.';
+  return `<div class="card"><h2>Final readiness quiz</h2><p class="sub">${when} It compares your result with the diagnostic quiz for each topic.</p>
+    <button class="primary" onclick="startFinal()">Start final quiz</button></div>${state.finalResult ? finalResultHtml() : ''}`;
+}
+function finalResultHtml(){
+  const r = state.finalResult; if (!r) return '';
+  const label = {ready:'<span class="pill strong">Ready</span>', almost:'<span class="pill medium">Almost ready</span>', notready:'<span class="pill weak">Not ready</span>', 'n/a':'–'};
+  const ready = r.rows.filter(x => x.status === 'ready').length;
+  const advice = r.rows.filter(x => x.status !== 'ready' && x.status !== 'n/a').map(x => x.status === 'almost' ? `Review the ${x.wrong} question(s) you missed in ${x.name} and reread its explanations.` : `Add another session for ${x.name} if there is still time before the exam.`);
+  return `<div class="card"><h2>Readiness estimate</h2>
+    <table><tr><th>Topic</th><th>Diagnostic</th><th>Final</th><th>Status</th></tr>${r.rows.map(x => `<tr><td>${esc(x.name)}</td><td>${pct(x.before)}</td><td>${pct(x.after)}</td><td>${label[x.status]}</td></tr>`).join('')}</table>
+    <p style="margin-top:10px"><b>${ready} of ${r.rows.length} topics ready.</b> ${advice.length ? esc(advice.join(' ')) : 'Keep a short review before the exam.'}</p>
+    <p class="small muted">This is an estimate based on a short quiz, not a guarantee of your exam result. Thresholds: ready ≥ 80%, almost ready 60–79%.</p></div>`;
+}
+
+// ---------- Settings ----------
+function toggleSettings(){
+  const el = document.getElementById('settings');
+  el.hidden = !el.hidden;
+  el.innerHTML = `<h2>Settings</h2>
+    <div class="row">
+      <div style="flex:1;min-width:220px"><label>Gemini API key (kept only in this browser tab)</label><input id="sKey" type="password" value="${esc(apiKey)}" style="width:100%" placeholder="Paste your own key from Google AI Studio"></div>
+      <div><label>Model</label><input id="sModel" value="${esc(state.model)}"></div>
+      <div><button class="primary" onclick="saveSettings()">Save</button></div>
+      <div><button onclick="resetAll()">Reset all data</button></div>
+    </div>
+    <p class="small muted" style="margin-top:8px">Check the current Gemini model names in Google AI Studio. This prototype calls Gemini directly from the browser for testing only; the real app must keep the key on a server. Do not upload material with personal data.</p>`;
+}
+function saveSettings(){
+  apiKey = document.getElementById('sKey').value.trim();
+  state.model = document.getElementById('sModel').value.trim() || state.model;
+  try { sessionStorage.setItem('lumi-key', apiKey); } catch(e) {}
+  document.getElementById('settings').hidden = true;
+  setNotice('ok', apiKey ? 'Settings saved. Gemini features are enabled.' : 'Settings saved. No API key: only demo features are available.');
+  save(); render();
+}
+function resetAll(){
+  if (!confirm('Delete all prototype data in this browser?')) return;
+  state = freshState(); save();
+  document.getElementById('settings').hidden = true; render();
+}
+
+render();
+</script>
+</body>
+</html>
