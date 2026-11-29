@@ -32,4 +32,11 @@ Buka dokumentasi interaktif di `http://127.0.0.1:8000/docs`; health check ada di
 3. Integrasikan Supabase Auth pada frontend. Kirim access token sebagai `Authorization: Bearer <access-token>` pada request ke endpoint yang memakai dependency `require_supabase`.
 4. Implementasikan fitur pada service dan router sesuai kebutuhan. Karena RLS diaktifkan, query dengan client user-scoped hanya bisa melihat/mengubah data milik pengguna tersebut.
 
-Saat ini hanya health check dan fondasi koneksi yang tersedia; fitur data dan autentikasi belum diimplementasikan penuh. `.env` lokal sengaja diabaikan Git.
+## Gemini (LLM)
+
+1. Buat API key di https://aistudio.google.com/apikey, lalu isi `GEMINI_API_KEY` di `.env`. Key hanya disimpan di backend; jangan taruh di frontend.
+2. `GEMINI_MODEL` opsional (default `gemini-2.5-flash`).
+3. Wrapper ada di `app/services/gemini.py` (`generate_structured`): meminta output JSON sesuai skema Pydantic lalu memvalidasinya.
+4. Endpoint contoh: `POST /api/v1/topics/{topic_id}/questions/generate` dengan body `{"count": 5}` dan header Bearer token user. Endpoint membaca `topics`, `subtopics`, dan `material_pages`, meminta Gemini membuat soal, lalu menyimpannya ke `questions`.
+
+Saat ini fitur yang tersedia baru health check, fondasi koneksi, dan generate soal; fitur data dan autentikasi belum diimplementasikan penuh. `.env` lokal sengaja diabaikan Git.

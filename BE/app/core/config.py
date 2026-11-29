@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:5500"
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    # Used when the primary model stays overloaded after retries. Empty disables it.
+    gemini_fallback_model: str = "gemini-3-flash-preview"
+    gemini_timeout_seconds: int = 45
 
     model_config = SettingsConfigDict(
         env_file=_BACKEND_ROOT / ".env",
