@@ -188,7 +188,7 @@ function freshState(){
     material:null, topics:[], questions:[], usingDemo:false,
     selfAssess:{}, diagDone:false, attempts:[], sessions:[], finalSlot:null, warnings:[],
     expCache:{}, quiz:null, activeSession:null, sessionStep:'learn', finalResult:null,
-    model:'gemini-2.5-flash', notice:null
+    model:'gemini-3.5-flash-lite', notice:null
   };
 }
 let state = load() || freshState();
@@ -407,19 +407,53 @@ function resetLearning(){
 
 // ---------- Gemini ----------
 function materialText(pages){ return pages.map(p => '[Page '+p.n+'] ('+p.label+')\n'+p.text).join('\n\n'); }
-async function gemini(prompt){
-  if (!apiKey) throw new Error('Add a Gemini API key in Settings first.');
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(state.model)+':generateContent';
+// Models tried in order when the primary is overloaded or unavailable.
+const FALLBACK_MODELS = ['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-flash-lite-latest'];
+async function geminiCall(model, prompt){
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent';
   const res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
     body:JSON.stringify({contents:[{role:'user', parts:[{text:prompt}]}], generationConfig:{responseMimeType:'application/json', temperature:0.4}})});
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = data?.error?.message || ('HTTP '+res.status);
-    if (res.status === 429) throw new Error('Gemini quota or rate limit reached (429). Wait and retry, or switch to another model in Settings. Details: '+msg);
-    throw new Error('Gemini error: '+msg);
+    const err = new Error(msg); err.status = res.status; throw err;
   }
   const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
   try { return JSON.parse(text); } catch (e) { throw new Error('Gemini returned text that is not valid JSON. Try again.'); }
+}
+async function gemini(prompt){
+  if (!apiKey) throw new Error('Add a Gemini API key in Settings first.');
+  // Build the model list: configured model first, then fallbacks (deduplicated).
+  const primary = state.model;
+  const queue = [primary, ...FALLBACK_MODELS.filter(m => m !== primary)];
+  let lastErr;
+  for (let mi = 0; mi < queue.length; mi++) {
+    const model = queue[mi];
+    // Up to 2 attempts per model (for transient 503s).
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0 || mi > 0) {
+        const delay = attempt === 0 ? 0 : 4000; // 4 s between retries on the same model
+        if (mi > 0 && attempt === 0) {
+          setNotice('warn', 'Model "'+queue[mi-1]+'" is unavailable, switching to "'+model+'" …'); render();
+        } else {
+          setNotice('warn', 'Gemini is busy (attempt '+(attempt+1)+'/2 on '+model+'). Retrying in 4 s …'); render();
+        }
+        if (delay) await new Promise(r => setTimeout(r, delay));
+      }
+      try {
+        return await geminiCall(model, prompt);
+      } catch(e) {
+        lastErr = e;
+        const retryable = e.status === 503 || e.status === 429 || e.status === 500;
+        if (!retryable) break; // non-transient error – try next model immediately
+      }
+    }
+  }
+  // All models exhausted.
+  const msg = lastErr?.message || 'Unknown error';
+  if (lastErr?.status === 429) throw new Error('Quota / rate limit reached on all models (429). Wait a minute and try again.');
+  if (lastErr?.status === 503) throw new Error('All Gemini models are currently overloaded (503). Please wait a minute and try again.');
+  throw new Error('Gemini error: '+msg);
 }
 const MAX_CHARS = 120000;
 async function generateBank(){
@@ -427,13 +461,18 @@ async function generateBank(){
   const txt = materialText(pages);
   if (txt.length > MAX_CHARS) { setNotice('bad', 'This material has '+txt.length.toLocaleString()+' characters, above the prototype limit of '+MAX_CHARS.toLocaleString()+'. Upload a shorter file (for example one or two lectures).'); render(); return; }
   setNotice('info', 'Asking Gemini to split the material into topics and write a question bank ...'); render();
-  const prompt = `You create a diagnostic question bank from lecture material for a study app.
-Rules:
-- Use ONLY the material below. Do not add facts that are not in it.
+  const prompt = `You are an expert university professor creating a rigorous diagnostic question bank for undergraduate students.
+RULES — FOLLOW STRICTLY:
+- Use ONLY the material below. Do not invent facts, names, or formulas not in the material.
+- FORBIDDEN: DO NOT ask about lecturer names, course codes, semester, university names, dates, or any administrative metadata. Only ask about CONCEPTS, PRINCIPLES, METHODS, and APPLICATIONS.
+- ALL questions must be at UNIVERSITY EXAM LEVEL (Bloom's Taxonomy level 3–6): application, analysis, evaluation, or synthesis. NEVER write simple recall or definition-lookup questions like "What is the definition of X?" or trivial factual questions.
+- CHALLENGING distractors: wrong options must be plausible misconceptions or common student errors — not obviously wrong. A student who hasn't studied should NOT be able to guess easily.
+- Each question must require the student to REASON or APPLY a concept, not just remember a term.
+- Use varied question formats: scenario-based problems, "which statement is INCORRECT", cause-and-effect, compare-contrast, multi-step procedure, or partial-code/formula analysis.
 - Split the material into 3-5 topics. For each topic, list 2-4 subtopics in the order they appear, each with its page range.
-- For each topic, write 8 multiple-choice questions spread across its subtopics. Each question has exactly 4 options, exactly one correct answer, a one-sentence explanation, and the page number where the answer is found.
+- For each topic, write 8 questions spread across subtopics.
 - Write in the same language as the material.
-Return JSON only, in this shape:
+Return JSON only, in this exact shape:
 {"topics":[{"name":"...","pages":[1,3],"subtopics":[{"name":"...","pages":[1,1]}],"questions":[{"subtopic":"...","question":"...","options":["...","...","...","..."],"answer_index":0,"explanation":"...","page":1}]}]}
 
 Material (each page starts with [Page N]):
@@ -487,9 +526,12 @@ async function generateMoreQuestions(topicId){
   const existing = state.questions.filter(q => q.topicId === topicId).map(q => '- '+q.q).join('\n');
   setNotice('info', 'Asking Gemini for more questions on '+t.name+' ...'); render();
   try {
-    const out = await gemini(`Write 4 new multiple-choice questions about the topic "${t.name}" using ONLY the material below. Do not repeat these existing questions:
-${existing}
-Each question has exactly 4 options, one correct answer, a one-sentence explanation, and the page number of the answer.
+    const out = await gemini(`You are a university professor. Write 4 NEW challenging multiple-choice questions about the topic "${t.name}" for undergraduate students. Use ONLY the material below.
+STRICT RULES:
+- DO NOT repeat or paraphrase any of these existing questions: ${existing}
+- FORBIDDEN: questions about names, dates, course codes, or administrative metadata.
+- ALL questions must require REASONING or APPLICATION (Bloom's level 3+): scenario-based, compare-contrast, cause-effect, "which is INCORRECT", or procedure-analysis. No simple recall.
+- Distractors must be plausible misconceptions — not obviously wrong.
 Return JSON only: {"questions":[{"subtopic":"...","question":"...","options":["...","...","...","..."],"answer_index":0,"explanation":"...","page":${t.pages[0]}}]}
 
 Material:
@@ -515,9 +557,13 @@ async function explainSession(simpler){
   const pages = state.material.pages.filter(p => p.n >= range[0] && p.n <= range[1]);
   setNotice('info', 'Asking Gemini for a step-by-step explanation ...'); render();
   try {
-    const out = await gemini(`You are a tutor for a university student. Explain the following subtopics step by step, using ONLY the material provided. If the material is too thin to explain something, say so instead of inventing content.${simpler ? ' Use very simple words and one everyday analogy.' : ''}
+    const out = await gemini(`You are an expert university tutor. Explain the following subtopics for an undergraduate student who needs to understand them deeply enough to solve exam problems — not just memorise definitions.${simpler ? ' Use simple analogies and everyday language, but keep the accuracy.' : ' Be precise and use the technical language from the material.'}
 Topic: ${t.name}
 Subtopics: ${s.subs.join(', ')}
+Instructions:
+- Use ONLY the material provided below. Do not invent examples or facts not in it.
+- Each step must explain WHY and HOW, not just WHAT. Include common mistakes students make and how to avoid them.
+- The "example" field must contain a concrete worked example or exam-style scenario from the material.
 Return JSON only: {"steps":[{"title":"...","text":"..."}],"example":"...","summary":"..."} with 3-5 steps.
 
 Material:
